@@ -553,5 +553,5 @@
     destroy
   };
 
-  positionUI();
+  moveToFullscreen();
 })();

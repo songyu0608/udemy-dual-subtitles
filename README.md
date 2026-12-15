@@ -1,28 +1,26 @@
 # Udemy Dual Subtitles
 
-Udemy 강의에서 **영어 자막을 그대로 보면서 바로 아래에 한국어 번역**을 읽을 수 있는 Chrome 확장 프로그램입니다. 한국어로 내용을 이해하면서 영어 표현도 함께 확인하고 싶을 때 적합합니다.
+> Keep the English captions and read Korean translations alongside them on Udemy.
 
-## 사용 환경
+Udemy の英語字幕と韓国語訳を同時に読む Chrome 拡張機能です。韓国語で内容を追いながら、元の英語表現も確認できます。
 
-데스크톱 Chrome 138 이상과 [Chrome 내장 번역 기능](https://developer.chrome.com/docs/ai/translator-api)을 지원하는 환경이 필요합니다. 처음 사용할 때는 Chrome이 번역 모델을 내려받을 수 있으므로 인터넷에 연결한 상태에서 시작하세요.
+## 実装のポイント
 
-영어 CC가 제공되는 강의에서 사용할 수 있습니다. 음성을 인식해 자막을 새로 만들지는 않습니다.
+同じ字幕の訳を再利用し、遅れて届いた訳文で表示中の字幕を上書きしないようにしています。翻訳は Chrome の内蔵モデルを使うため、別途 API キーは不要です。
 
-## 설치
+## インストール
 
-1. GitHub에서 **Code → Download ZIP**을 누르고 압축을 풉니다.
-2. 데스크톱 Chrome에서 `chrome://extensions`를 열고 **개발자 모드**를 켭니다.
-3. **압축해제된 확장 프로그램을 로드합니다**를 눌러 `manifest.json`이 있는 폴더를 선택합니다.
-4. 열어 둔 Udemy 탭이 있다면 새로고침합니다.
+デスクトップ版 Chrome 138 以降のうち、[Translator API](https://developer.chrome.com/docs/ai/translator-api) が使える環境が必要です。初回は翻訳モデルの取得にインターネット接続が必要な場合があります。
 
-## 사용법
+1. **Code → Download ZIP** で取得・展開します。
+2. `chrome://extensions` でデベロッパー モードを有効にします。
+3. パッケージ化されていない拡張機能の読み込みから、`manifest.json` のあるフォルダーを選び、Udemy タブを再読み込みします。
 
-1. Udemy 영상에서 **자막(CC) → 영어**를 선택합니다.
-2. 플레이어의 **이중 자막 시작**을 누릅니다.
-3. 영어 원문 아래에 한국어 번역이 표시됩니다.
+字幕（CC）を英語に設定し、プレーヤーの **「이중 자막 시작」** を押すと英語字幕の下に韓国語訳を表示します。
 
-## 알아둘 점
+英語 CC がない動画での字幕生成には対応していません。動画要素だけを全画面表示するモードでは通常の字幕が表示されます。他の字幕拡張とは同時に使わないでください。
 
-- 번역은 Chrome 내장 모델로 처리하며, 별도의 번역 계정이나 API 키는 필요하지 않습니다.
-- Udemy 플레이어 전체 화면은 지원하지만, 브라우저가 영상 요소만 전체 화면으로 표시하는 모드에서는 기본 자막이 나옵니다.
-- 다른 자막 확장이 같은 영상에서 켜져 있다면 우선 그 확장의 자막을 끄고 사용하세요.
+## 関連ツール
+
+- [Quiz Translator (JA)](https://github.com/songyu0608/udemy-quiz-translator-ja)：クイズを日本語で表示
+- [Live Japanese Captions](https://github.com/songyu0608/udemy-live-jp-captions)：英語字幕を日本語に切り替え

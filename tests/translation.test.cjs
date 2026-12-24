@@ -25,9 +25,10 @@ async function player(t) {
     Object.defineProperty(window, "Translator", {
       value: {
         create: async () => ({
-          translate(text) {
+          // Deliberately allow responses even after cancellation.
+          translate(text, { signal } = {}) {
             calls.push(text);
-            return new Promise((resolve, reject) => pending.push({ resolve, reject }));
+            return new Promise((resolve, reject) => pending.push({ resolve, reject, signal }));
           }
         })
       }
@@ -46,7 +47,9 @@ async function player(t) {
     calls: () => page.evaluate(() => calls),
     change: text => cue.evaluate((el, value) => { el.textContent = value; }, text),
     fail: () => page.evaluate(() => pending.shift().reject(new Error("temporary failure"))),
-    complete: text => page.evaluate(value => pending.shift().resolve(value), text),
+    complete: (text, index = 0) => page.evaluate(([value, i]) => {
+      pending.splice(i, 1)[0].resolve(value);
+    }, [text, index]),
     async original(text) {
       assert.equal(await cue.textContent(), text);
       assert.equal(await cue.isVisible(), true);
@@ -160,4 +163,66 @@ test("bundled terms survive a retry and the successful result is reused", async 
   await p.toggle();
   await p.dual("Use AWS Lambda\nAWS Lambda 사용");
   assert.deepEqual(await p.calls(), ["One", "Use [[0]]", "Use [[0]]"]);
+});
+
+test("restart translates a new caption while the previous request is stalled", async t => {
+  const p = await player(t);
+  await p.toggle();
+  await p.change("Two");
+  await p.toggle();
+  await p.tick(1500);
+  assert.deepEqual(await p.calls(), ["One", "Two"]);
+  assert.equal(await p.page.evaluate(() => pending[0].signal?.aborted), true);
+  await p.complete("둘", 1);
+  await p.dual("Two\n둘");
+  await p.complete("stale");
+  await p.dual("Two\n둘");
+  await p.change("One");
+  await p.tick(150);
+  await p.original("One");
+  assert.deepEqual(await p.calls(), ["One", "Two", "One"]);
+});
+
+test("restarting the same caption isolates the new request from late success", async t => {
+  const p = await player(t);
+  await p.toggle();
+  await p.toggle();
+  assert.deepEqual(await p.calls(), ["One", "One"]);
+  await p.complete("stale");
+  await p.tick(900);
+  await p.original("One");
+  assert.deepEqual(await p.calls(), ["One", "One"]);
+  await p.complete("하나");
+  await p.dual("One\n하나");
+});
+
+test("a late rejection cannot unlock another session's pending translation", async t => {
+  const p = await player(t);
+  await p.toggle();
+  await p.change("Two");
+  await p.toggle();
+  assert.deepEqual(await p.calls(), ["One", "Two"]);
+  await p.fail();
+  await p.change("Three");
+  await p.tick(900);
+  await p.original("Three");
+  assert.deepEqual(await p.calls(), ["One", "Two"]);
+  await p.complete("둘");
+  assert.deepEqual(await p.calls(), ["One", "Two", "Three"]);
+  await p.complete("셋");
+  await p.dual("Three\n셋");
+});
+
+test("a stopped dictionary request cannot start a plain translation fallback", async t => {
+  const p = await player(t);
+  await p.complete("하나");
+  await p.change("Use AWS Lambda");
+  await p.tick(150);
+  await p.toggle();
+  await p.change("Two");
+  await p.toggle();
+  await p.complete("missing placeholder");
+  assert.deepEqual(await p.calls(), ["One", "Use [[0]]", "Two"]);
+  await p.complete("둘");
+  await p.dual("Two\n둘");
 });

@@ -22,7 +22,7 @@
 
   let active = false;
   let preparing = false;
-  let translating = false;
+  let inFlight = null;
   let desired = null;
   let removed = false;
 
@@ -192,22 +192,25 @@
   // ==================================================
 
   async function translateCaption(cue) {
-    translating = true;
+    const request = new AbortController();
+    inFlight = request;
     cue.attempts++;
 
     try {
-      const korean = await core.translate(cue.source);
-      if (!active || removed) return;
+      const korean = await core.translate(cue.source, request.signal);
+      if (request.signal.aborted) return;
 
       cache.set(cue.source, korean);
       if (cache.size > 250) {
         cache.delete(cache.keys().next().value);
       }
     } catch (error) {
+      if (request.signal.aborted) return;
       console.error(LOG, "Caption translation failed.", error);
       cue.retryAt = performance.now() + RETRY_DELAY_MS;
     } finally {
-      translating = false;
+      // A stopped request may settle after a new session has started.
+      if (inFlight === request) inFlight = null;
     }
 
     // The DOM can change between polls. Check it before hiding English.
@@ -236,7 +239,7 @@
     if (cache.has(next)) {
       setKorean(next, cache.get(next));
     } else if (
-      !translating &&
+      !inFlight &&
       core.isReady() &&
       desired.attempts < MAX_ATTEMPTS &&
       performance.now() >= desired.retryAt
@@ -416,6 +419,8 @@
 
   function stop() {
     active = false;
+    inFlight?.abort();
+    inFlight = null;
     desired = null;
 
     clearKorean();

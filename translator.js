@@ -16,7 +16,7 @@
 
   // ---- Translator ----------------------------------------------------------
 
-  // Creates the translator once. A model download needs a user gesture, so a
+  // Creates the translator once. A model download needs a user gesture, so
   // the caption button's click handler calls this directly.
   // onProgress receives 0-100 while the model downloads.
   async function start(onProgress) {
@@ -58,34 +58,44 @@
   // Keep terms in English unless a custom row provides a Korean meaning.
   // If the translator drops a placeholder, fall back to a plain translation
   // instead of showing a broken sentence.
-  async function translateWithDictionary(source) {
+  async function translateWithDictionary(source, signal) {
     if (!translator) throw new Error("The translator is not ready.");
-    if (!dictionary) return translator.translate(source);
+    if (!dictionary) return translator.translate(source, { signal });
 
     const { text, terms, meanings } = dictionary.protect(source);
-    if (!terms.length) return translator.translate(source);
+    if (!terms.length) return translator.translate(source, { signal });
 
-    const restored = dictionary.restore(await translator.translate(text), terms, meanings);
+    const translated = await translator.translate(text, { signal });
+    signal?.throwIfAborted(); // Don't start a fallback for a stopped request.
+    const restored = dictionary.restore(translated, terms, meanings);
     if (restored !== null) return restored;
 
     console.debug(LOG, "Dictionary placeholder lost; using plain translation.", source);
-    return translator.translate(source);
+    return translator.translate(source, { signal });
   }
 
   // Reuse translation requests for repeated captions.
-  function translate(source) {
+  function translate(source, signal) {
     if (!source) return Promise.resolve("");
     if (cache.has(source)) return cache.get(source);
 
-    const promise = translateWithDictionary(source)
+    // Drop a stalled promise immediately on stop. A late failure must not
+    // delete a newer request for the same caption.
+    const evict = () => {
+      if (cache.get(source) === promise) cache.delete(source);
+    };
+    const promise = translateWithDictionary(source, signal)
       .then(text => {
         if (!text?.trim()) throw new Error("Empty translation.");
         return text;
       })
       .catch(error => {
-        cache.delete(source);
+        evict();
         throw error;
-      });
+      })
+      .finally(() => signal?.removeEventListener("abort", evict));
+
+    signal?.addEventListener("abort", evict, { once: true });
 
     cache.set(source, promise);
     if (cache.size > CACHE_LIMIT) cache.delete(cache.keys().next().value);

@@ -17,7 +17,7 @@
   // ---- Translator ----------------------------------------------------------
 
   // Creates the translator once. A model download needs a user gesture, so a
-  // click handler (caption button, first page click) may call this directly.
+  // the caption button's click handler calls this directly.
   // onProgress receives 0-100 while the model downloads.
   async function start(onProgress) {
     if (translator) return translator;
@@ -55,7 +55,7 @@
 
   // ---- Translation -----------------------------------------------------------
 
-  // Kept terms stay in English; pairs are replaced with their Korean meaning.
+  // Keep terms in English unless a custom row provides a Korean meaning.
   // If the translator drops a placeholder, fall back to a plain translation
   // instead of showing a broken sentence.
   async function translateWithDictionary(source) {
@@ -77,10 +77,15 @@
     if (!source) return Promise.resolve("");
     if (cache.has(source)) return cache.get(source);
 
-    const promise = translateWithDictionary(source).catch(error => {
-      cache.delete(source);
-      throw error;
-    });
+    const promise = translateWithDictionary(source)
+      .then(text => {
+        if (!text?.trim()) throw new Error("Empty translation.");
+        return text;
+      })
+      .catch(error => {
+        cache.delete(source);
+        throw error;
+      });
 
     cache.set(source, promise);
     if (cache.size > CACHE_LIMIT) cache.delete(cache.keys().next().value);

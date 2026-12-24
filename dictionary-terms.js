@@ -1,7 +1,6 @@
 /*
  * Terms kept in English in translations.
  * - groups: matched case-insensitively ("Private Subnet" = "private subnet").
- * - groups: matched case-insensitively ("Private Subnet" = "private subnet").
  * - caseSensitive: matched only with the exact casing, for words that are
  *   ordinary English in lowercase ("projects", "skills", "haiku").
  * - Terms without lowercase letters (acronyms such as "SAM", "LAG", "DR") are
@@ -14,7 +13,7 @@
   const root = typeof window !== "undefined" ? window : globalThis;
 
   root.__udemyDualSubtitleTerms = {
-    // word → Korean meaning. The meaning replaces the word in translations.
+    // bundledRows() ignores pairs. Pass custom meanings to configure(rows).
     pairs: {},
     caseSensitive: [
       // Claude product and model names

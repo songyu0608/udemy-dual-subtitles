@@ -17,12 +17,13 @@
   // Finished translations, so a repeated caption shows at once. The shared
   // core caches the promises; this map holds the resolved text.
   const cache = new Map();
-  const failed = new Set();
+  const MAX_ATTEMPTS = 2;
+  const RETRY_DELAY_MS = 600;
 
   let active = false;
   let preparing = false;
   let translating = false;
-  let desired = "";
+  let desired = null;
   let removed = false;
 
   // ==================================================
@@ -169,7 +170,7 @@
     if (
       !active ||
       removed ||
-      source !== desired
+      source !== desired?.source
     ) return;
 
     if (!korean) {
@@ -190,80 +191,27 @@
   // Translation queue and cache
   // ==================================================
 
-  async function drain() {
-    if (
-      translating ||
-      !core.isReady() ||
-      !active ||
-      removed
-    ) return;
-
+  async function translateCaption(cue) {
     translating = true;
-
-    let inFlight = "";
+    cue.attempts++;
 
     try {
-      while (
-        active &&
-        !removed &&
-        desired &&
-        !cache.has(desired) &&
-        !failed.has(desired)
-      ) {
-        inFlight = desired;
+      const korean = await core.translate(cue.source);
+      if (!active || removed) return;
 
-        const korean =
-          await core.translate(inFlight);
-
-        if (!active || removed) break;
-
-        cache.set(inFlight, korean);
-
-        // Limit in-memory cache size.
-        if (cache.size > 250) {
-          cache.delete(
-            cache.keys().next().value
-          );
-        }
-
-        // Ignore outdated translations.
-        if (desired === inFlight) {
-          setKorean(inFlight, korean);
-        }
-      }
-
-      if (
-        active &&
-        desired &&
-        cache.has(desired)
-      ) {
-        setKorean(
-          desired,
-          cache.get(desired)
-        );
+      cache.set(cue.source, korean);
+      if (cache.size > 250) {
+        cache.delete(cache.keys().next().value);
       }
     } catch (error) {
       console.error(LOG, "Caption translation failed.", error);
-
-      if (inFlight && active && !removed) {
-        failed.add(inFlight);
-      }
-
-      if (active && desired === inFlight) {
-        clearKorean();
-      }
+      cue.retryAt = performance.now() + RETRY_DELAY_MS;
     } finally {
       translating = false;
-
-      if (
-        active &&
-        desired &&
-        !cache.has(desired) &&
-        !failed.has(desired)
-      ) {
-        void drain();
-      }
     }
+
+    // The DOM can change between polls. Check it before hiding English.
+    detectCaptions();
   }
 
   // ==================================================
@@ -277,19 +225,23 @@
       currentCaptions(getVideo())
     );
 
-    if (next === desired) return;
+    if (next !== (desired?.source ?? "")) {
+      // Retry state belongs to this occurrence, even if the text repeats later.
+      desired = next ? { source: next, attempts: 0, retryAt: 0 } : null;
+      clearKorean();
+    }
 
-    desired = next;
-
-    // Keep English visible until translation finishes.
-    clearKorean();
-
-    if (!next) return;
+    if (!desired || translatedLine.textContent) return;
 
     if (cache.has(next)) {
       setKorean(next, cache.get(next));
-    } else if (!failed.has(next)) {
-      void drain();
+    } else if (
+      !translating &&
+      core.isReady() &&
+      desired.attempts < MAX_ATTEMPTS &&
+      performance.now() >= desired.retryAt
+    ) {
+      void translateCaption(desired);
     }
   }
 
@@ -304,7 +256,7 @@
 
     if (!video) {
       button.style.display = "none";
-      desired = "";
+      desired = null;
       clearKorean();
       return;
     }
@@ -439,7 +391,7 @@
       if (removed) return;
 
       active = true;
-      desired = "";
+      desired = null;
 
       button.textContent =
         "이중 자막 끄기 ×";
@@ -464,9 +416,8 @@
 
   function stop() {
     active = false;
-    desired = "";
+    desired = null;
 
-    failed.clear();
     clearKorean();
 
     button.textContent =

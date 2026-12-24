@@ -4,8 +4,8 @@
  * - A term without a meaning is kept in English: it is replaced with a [[n]]
  *   placeholder before translation and restored afterwards.
  * - A term with a meaning is replaced with that meaning instead of the word.
- * Rows come from dictionary.json (dictionary branch). The bundled list in
- * dictionary-terms.js is used when that file cannot be used.
+ * The manifest loads dictionary-terms.js first. By default configure()
+ * reads its groups and caseSensitive lists. Custom rows may include meanings.
  */
 (() => {
   "use strict";

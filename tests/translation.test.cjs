@@ -46,6 +46,20 @@ async function player(t) {
     tick: ms => page.clock.runFor(ms),
     calls: () => page.evaluate(() => calls),
     change: text => cue.evaluate((el, value) => { el.textContent = value; }, text),
+    async seekPaused(time, text) {
+      const state = await cue.evaluate((el, { time, text }) => {
+        const video = document.querySelector("video");
+        // A source-less video stays paused and doesn't emit seek events itself.
+        video.currentTime = time;
+        video.dispatchEvent(new Event("seeking"));
+        const next = el.cloneNode(false);
+        next.textContent = text;
+        el.replaceWith(next);
+        video.dispatchEvent(new Event("seeked"));
+        return { paused: video.paused, time: video.currentTime };
+      }, { time, text });
+      assert.deepEqual(state, { paused: true, time });
+    },
     fail: () => page.evaluate(() => pending.shift().reject(new Error("temporary failure"))),
     complete: (text, index = 0) => page.evaluate(([value, i]) => {
       pending.splice(i, 1)[0].resolve(value);
@@ -105,6 +119,66 @@ test("a late result cannot hide a new cue between polls or after stop", async t 
   await p.complete("둘");
   await p.tick(1500);
   await p.original("Two");
+});
+
+test("a paused seek reuses a cached cue while another translation is pending", async t => {
+  const p = await player(t);
+  await p.complete("하나");
+  await p.dual("One\n하나");
+  await p.seekPaused(10, "Two");
+  await p.tick(150);
+  await p.original("Two");
+  assert.deepEqual(await p.calls(), ["One", "Two"]);
+
+  await p.seekPaused(0, "One");
+  await p.tick(150);
+  await p.dual("One\n하나");
+  await p.complete("둘");
+  await p.dual("One\n하나");
+
+  await p.seekPaused(10, "Two");
+  await p.tick(150);
+  await p.dual("Two\n둘");
+  assert.deepEqual(await p.calls(), ["One", "Two"]);
+});
+
+test("rapid paused seeks skip a superseded cue even between polls", async t => {
+  const p = await player(t);
+  await p.seekPaused(10, "Two");
+  await p.tick(150);
+  await p.original("Two");
+
+  // One finishes after the player replaces Two, before the next poll.
+  await p.seekPaused(20, "Three");
+  await p.complete("하나");
+  await p.original("Three");
+  assert.deepEqual(await p.calls(), ["One", "Three"]);
+  await p.complete("셋");
+  await p.tick(600);
+  await p.dual("Three\n셋");
+  assert.deepEqual(await p.calls(), ["One", "Three"]);
+});
+
+test("a stopped request finishing last cannot poison the cache on a paused seek back", async t => {
+  const p = await player(t);
+  await p.toggle();
+  await p.toggle();
+  assert.deepEqual(await p.calls(), ["One", "One"]);
+  await p.complete("하나", 1);
+  await p.dual("One\n하나");
+  await p.complete("stale");
+  await p.dual("One\n하나");
+
+  // Force a fresh cache lookup instead of checking only the current overlay.
+  await p.seekPaused(10, "Two");
+  await p.tick(150);
+  await p.original("Two");
+  await p.complete("둘");
+  await p.dual("Two\n둘");
+  await p.seekPaused(0, "One");
+  await p.tick(150);
+  await p.dual("One\n하나");
+  assert.deepEqual(await p.calls(), ["One", "One", "Two"]);
 });
 
 test("changing captions and stopping both cancel pending retries", async t => {
